@@ -1,0 +1,172 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Owner-scoped online community profile for My Anime List users. Stores non-PII display fields alongside server timestamps.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Community display name (1-40 chars)."
+        },
+        "bio": {
+          "type": "string",
+          "description": "Optional short anime bio (0-200 chars)."
+        },
+        "favoriteGenres": {
+          "type": "string",
+          "description": "Optional comma-separated favorite genres (0-120 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on create."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on create/update."
+        }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time community chat message posted inside a designated anime chat room.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "enum": ["general", "recommendations", "movies", "upcoming"],
+          "description": "Room identifier matching the parent chat_rooms document."
+        },
+        "authorId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the message sender."
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Display name of the sender (1-40 chars)."
+        },
+        "text": {
+          "type": "string",
+          "description": "Chat message body (1-500 chars)."
+        },
+        "animeRefTitle": {
+          "type": "string",
+          "description": "Optional referenced anime or movie title from the sender's watchlist (0-100 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["roomId", "authorId", "authorName", "text", "createdAt"]
+    },
+    "AnimeSuggestion": {
+      "title": "AnimeSuggestion",
+      "description": "Community anime or movie suggestion with atomic upvote count.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who submitted the suggestion."
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Display name of the author (1-40 chars)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Suggested anime series or movie title (1-120 chars)."
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["ANIME", "MOVIE"],
+          "description": "Media type matching Room MediaType enum."
+        },
+        "genreTags": {
+          "type": "string",
+          "description": "Comma-separated genres (0-120 chars)."
+        },
+        "pitch": {
+          "type": "string",
+          "description": "Why other fans should watch it (1-500 chars)."
+        },
+        "releaseHint": {
+          "type": "string",
+          "description": "Optional release year, season count, or Coming Soon window (0-60 chars)."
+        },
+        "voteCount": {
+          "type": "integer",
+          "description": "Current upvote count maintained atomically via suggestion_votes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "title",
+        "mediaType",
+        "genreTags",
+        "pitch",
+        "voteCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SuggestionVote": {
+      "title": "SuggestionVote",
+      "description": "Per-user vote marker paired atomically with AnimeSuggestion.voteCount increment/decrement.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the voter."
+        },
+        "suggestionId": {
+          "type": "string",
+          "description": "Document ID of the target AnimeSuggestion."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "suggestionId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only online community profile keyed by Firebase Auth UID."
+    },
+    "/chat_rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time anime chat messages partitioned by fixed community roomId."
+    },
+    "/community_boards/{boardId}/suggestions/{suggestionId}": {
+      "schema": { "$ref": "#/entities/AnimeSuggestion" },
+      "description": "Shared community anime/movie suggestions under boardId='global'."
+    },
+    "/suggestion_votes/{voteId}": {
+      "schema": { "$ref": "#/entities/SuggestionVote" },
+      "description": "Owner-scoped vote records keyed as '{suggestionId}_{userId}'."
+    }
+  }
+}

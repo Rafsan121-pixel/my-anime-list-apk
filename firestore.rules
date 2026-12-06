@@ -1,0 +1,226 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidRoomId(roomId) {
+      return roomId in ['general', 'recommendations', 'movies', 'upcoming'];
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 40 &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 200)) &&
+             (!('favoriteGenres' in data) || (data.favoriteGenres is string && data.favoriteGenres.size() <= 120)) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidChatMessage(data) {
+      return data.roomId is string &&
+             isValidRoomId(data.roomId) &&
+             data.authorId is string &&
+             data.authorId == request.auth.uid &&
+             data.authorId.size() >= 1 &&
+             data.authorId.size() <= 128 &&
+             data.authorName is string &&
+             data.authorName.size() >= 1 &&
+             data.authorName.size() <= 40 &&
+             data.text is string &&
+             data.text.size() >= 1 &&
+             data.text.size() <= 500 &&
+             (!('animeRefTitle' in data) || (data.animeRefTitle is string && data.animeRefTitle.size() <= 100)) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time;
+    }
+
+    function isValidSuggestion(data) {
+      return data.authorId is string &&
+             data.authorId.size() >= 1 &&
+             data.authorId.size() <= 128 &&
+             data.authorName is string &&
+             data.authorName.size() >= 1 &&
+             data.authorName.size() <= 40 &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             data.mediaType is string &&
+             data.mediaType in ['ANIME', 'MOVIE'] &&
+             data.genreTags is string &&
+             data.genreTags.size() <= 120 &&
+             data.pitch is string &&
+             data.pitch.size() >= 1 &&
+             data.pitch.size() <= 500 &&
+             (!('releaseHint' in data) || (data.releaseHint is string && data.releaseHint.size() <= 60)) &&
+             data.voteCount is int &&
+             data.voteCount >= 0 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidSuggestionVote(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             isValidId(data.suggestionId) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time;
+    }
+
+    // 1. Owner-Only Community Account Profiles (no PII stored or leaked cross-user)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'bio', 'favoriteGenres', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bio', 'favoriteGenres', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // 2. Real-Time Community Chat Rooms
+    match /chat_rooms/{roomId}/messages/{messageId} {
+      allow get: if isSignedIn() && isValidRoomId(roomId) && isValidId(messageId);
+      allow list: if isSignedIn() && isValidRoomId(roomId);
+
+      allow create: if isSignedIn() &&
+                       isValidRoomId(roomId) &&
+                       isValidId(messageId) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().roomId == roomId &&
+                       incoming().keys().hasAll(['roomId', 'authorId', 'authorName', 'text', 'createdAt']) &&
+                       incoming().keys().hasOnly(['roomId', 'authorId', 'authorName', 'text', 'animeRefTitle', 'createdAt']) &&
+                       isValidChatMessage(incoming());
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+                       isValidRoomId(roomId) &&
+                       isValidId(messageId) &&
+                       existing().authorId == request.auth.uid;
+    }
+
+    // 3. Community Anime & Movie Suggestions
+    match /community_boards/{boardId}/suggestions/{suggestionId} {
+      allow get: if isSignedIn() && boardId == 'global' && isValidId(suggestionId);
+      allow list: if isSignedIn() && boardId == 'global';
+
+      allow create: if isSignedIn() &&
+                       boardId == 'global' &&
+                       isValidId(suggestionId) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().voteCount == 0 &&
+                       incoming().keys().hasAll([
+                         'authorId', 'authorName', 'title', 'mediaType',
+                         'genreTags', 'pitch', 'voteCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'authorId', 'authorName', 'title', 'mediaType',
+                         'genreTags', 'pitch', 'releaseHint', 'voteCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidSuggestion(incoming());
+
+      allow update: if isSignedIn() &&
+                       boardId == 'global' &&
+                       isValidId(suggestionId) &&
+                       isValidSuggestion(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Author updates their suggestion details
+                         (existing().authorId == request.auth.uid &&
+                          incoming().voteCount == existing().voteCount &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'title', 'mediaType', 'genreTags', 'pitch', 'releaseHint', 'updatedAt'
+                          ])) ||
+                         // Action 2: Atomic upvote paired with creating suggestion_votes/{suggestionId}_{uid}
+                         (incoming().voteCount == existing().voteCount + 1 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['voteCount', 'updatedAt']) &&
+                          !exists(/databases/$(database)/documents/suggestion_votes/$(suggestionId + '_' + request.auth.uid)) &&
+                          existsAfter(/databases/$(database)/documents/suggestion_votes/$(suggestionId + '_' + request.auth.uid))) ||
+                         // Action 3: Atomic unvote paired with deleting suggestion_votes/{suggestionId}_{uid}
+                         (incoming().voteCount == existing().voteCount - 1 &&
+                          incoming().voteCount >= 0 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['voteCount', 'updatedAt']) &&
+                          exists(/databases/$(database)/documents/suggestion_votes/$(suggestionId + '_' + request.auth.uid)) &&
+                          !existsAfter(/databases/$(database)/documents/suggestion_votes/$(suggestionId + '_' + request.auth.uid)))
+                       );
+
+      allow delete: if isSignedIn() &&
+                       boardId == 'global' &&
+                       isValidId(suggestionId) &&
+                       existing().authorId == request.auth.uid;
+    }
+
+    // 4. Atomic Per-User Suggestion Votes
+    match /suggestion_votes/{voteId} {
+      allow get: if isSignedIn() &&
+                    isValidId(voteId) &&
+                    (resource == null || resource.data.userId == request.auth.uid);
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(voteId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'suggestionId', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'suggestionId', 'createdAt']) &&
+                       isValidSuggestionVote(incoming()) &&
+                       voteId == incoming().suggestionId + '_' + request.auth.uid &&
+                       exists(/databases/$(database)/documents/community_boards/global/suggestions/$(incoming().suggestionId)) &&
+                       getAfter(/databases/$(database)/documents/community_boards/global/suggestions/$(incoming().suggestionId)).data.voteCount ==
+                         get(/databases/$(database)/documents/community_boards/global/suggestions/$(incoming().suggestionId)).data.voteCount + 1;
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() &&
+                       isValidId(voteId) &&
+                       existing().userId == request.auth.uid &&
+                       exists(/databases/$(database)/documents/community_boards/global/suggestions/$(existing().suggestionId)) &&
+                       getAfter(/databases/$(database)/documents/community_boards/global/suggestions/$(existing().suggestionId)).data.voteCount ==
+                         get(/databases/$(database)/documents/community_boards/global/suggestions/$(existing().suggestionId)).data.voteCount - 1;
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "My Anime List",
+  "description": "A sleek black and purple dark-theme anime watchlist tracker with customizable seasons, episode progress, completion percentage, and personal rating system.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

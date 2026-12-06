@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">My Anime List</string>
+    <string name="community_tab_label">Community</string>
+    <string name="offline_banner_title">You are offline</string>
+    <string name="offline_banner_body">Online Account, Real-Time Chat, and Anime Suggestions require an internet connection. Your local watchlist, Movies, Stats, and Phone Clone continue working offline.</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+</resources>
